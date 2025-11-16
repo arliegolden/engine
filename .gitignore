@@ -1,0 +1,45 @@
+# Build directories
+build/
+cmake-build-*/
+out/
+
+# Compiled binaries
+*.exe
+*.out
+*.app
+engine_simulator
+*.o
+*.obj
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Output files
+*.csv
+*.dat
+*.txt
+!CMakeLists.txt
+
+# Compiler generated
+*.a
+*.so
+*.dylib
+*.dll
+*.lib
+
+# Debug files
+*.dSYM/
+*.pdb

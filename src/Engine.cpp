@@ -121,28 +121,37 @@ void Engine::updateForcedInduction(double dt) {
     if (config.inductionType == InductionType::TURBOCHARGED ||
         config.inductionType == InductionType::TWIN_TURBO) {
 
-        // Calculate exhaust temperature and mass flow
-        state.exhaustTemp = EnginePhysics::calculateExhaustGasTemp(
-            state.manifoldTemp,
+        // Estimate exhaust temp and mass flow (need better initial guess)
+        double estimatedLoad = state.throttlePosition;
+        double estimatedExhaustTemp = EnginePhysics::calculateExhaustGasTemp(
+            AMBIENT_TEMPERATURE + 50.0,
             config.compressionRatio,
             state.lambda,
-            state.load
+            estimatedLoad
         );
 
-        double exhaustMassFlow = state.airMassFlow + state.fuelMassFlow;
+        // Estimate exhaust mass flow based on displacement and RPM
+        double estimatedAirFlow = EnginePhysics::calculateAirMassFlow(
+            config.displacement,
+            state.rpm,
+            config.volumetricEfficiency * 0.85,
+            ATMOSPHERIC_PRESSURE,
+            AMBIENT_TEMPERATURE + 30.0
+        );
+        double estimatedExhaustFlow = estimatedAirFlow * (1.0 + 1.0 / (STOICHIOMETRIC_RATIO * state.lambda));
 
-        // Wastegate control
+        // Wastegate control - use target boost for comparison
         double wastegatePos = ForcedInduction::calculateWastegatePosition(
             state.boostPressure,
             config.boostPressure,
             config.wastegateSpring,
-            true // Assume electronic boost control
+            true // Electronic boost control
         );
 
         // Calculate turbo boost
-        state.manifoldPressure = ForcedInduction::calculateTurboBoost(
-            exhaustMassFlow,
-            state.exhaustTemp,
+        double turboManifoldPressure = ForcedInduction::calculateTurboBoost(
+            estimatedExhaustFlow * state.throttlePosition,
+            estimatedExhaustTemp,
             state.rpm,
             state.turboRPM,
             config.turboInertia,
@@ -154,31 +163,48 @@ void Engine::updateForcedInduction(double dt) {
 
         state.turboRPM = newTurboRPM;
 
+        // Throttle controls airflow by limiting manifold pressure
+        // At closed throttle: manifold vacuum (~0.3 bar absolute)
+        // At open throttle: full boost available
+        if (state.throttlePosition < 0.1) {
+            // Closed throttle = vacuum
+            state.manifoldPressure = ATMOSPHERIC_PRESSURE * 0.3;
+        } else {
+            // Interpolate between atmospheric and full boost based on throttle
+            double minPressure = ATMOSPHERIC_PRESSURE * 0.5;  // Part throttle vacuum
+            state.manifoldPressure = minPressure + (turboManifoldPressure - minPressure) * state.throttlePosition;
+        }
+
         // Boost pressure in bar (gauge)
         state.boostPressure = (state.manifoldPressure - ATMOSPHERIC_PRESSURE) / BAR_TO_PA;
         state.boostPressure = std::max(0.0, state.boostPressure);
+
+        // Update exhaust temp with actual conditions
+        state.exhaustTemp = estimatedExhaustTemp;
 
     } else if (config.inductionType == InductionType::SUPERCHARGED) {
         // Supercharger boost
         double driveRatio = 3.0; // Typical supercharger pulley ratio
         double superchargerDisplacement = config.displacement * LITER_TO_M3 * 0.5;
 
-        state.manifoldPressure = ForcedInduction::calculateSuperchargerBoost(
+        double maxSuperchargerPressure = ForcedInduction::calculateSuperchargerBoost(
             state.rpm,
             driveRatio,
             superchargerDisplacement,
             config.turboEfficiency
         );
 
+        // Throttle controls manifold pressure
+        if (state.throttlePosition < 0.1) {
+            state.manifoldPressure = ATMOSPHERIC_PRESSURE * 0.3;
+        } else {
+            double minPressure = ATMOSPHERIC_PRESSURE * 0.5;
+            state.manifoldPressure = minPressure + (maxSuperchargerPressure - minPressure) * state.throttlePosition;
+        }
+
         state.boostPressure = (state.manifoldPressure - ATMOSPHERIC_PRESSURE) / BAR_TO_PA;
         state.boostPressure = std::max(0.0, state.boostPressure);
     }
-
-    // Apply throttle limiting
-    double targetManifoldPressure = ATMOSPHERIC_PRESSURE *
-                                    (0.3 + 0.7 * state.throttlePosition) +
-                                    state.boostPressure * BAR_TO_PA * state.throttlePosition;
-    state.manifoldPressure = std::min(state.manifoldPressure, targetManifoldPressure);
 }
 
 void Engine::updateCombustion() {

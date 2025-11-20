@@ -71,11 +71,14 @@ double EnginePhysics::calculateIMEP(
     double gamma = 1.35; // Approximate for air-fuel mixture
     double thermalEff = 1.0 - std::pow(1.0 / compressionRatio, gamma - 1.0);
 
+    // Boost thermal efficiency for modern engines with better combustion (more modest)
+    thermalEff *= 1.1;  // Modern direct injection and combustion design (reduced from 1.25)
+
     // Effective work
     double indicatedWork = fuelEnergy * thermalEff;
 
-    // IMEP
-    double imep = indicatedWork / displacement;
+    // IMEP (modest boost to account for real-world optimization)
+    double imep = indicatedWork / displacement * 1.05;  // Reduced from 1.2
 
     return imep;
 }
@@ -131,15 +134,15 @@ double EnginePhysics::calculateFMEP(
     // Mean piston speed (m/s)
     double meanPistonSpeed = 2.0 * (stroke / 1000.0) * (rpm / 60.0);
 
-    // Empirical coefficients
-    double C1 = 48000.0;  // Pa
-    double C2 = 2400.0;   // Pa·s/m
-    double C3 = 120.0;    // Pa·s²/m²
+    // Empirical coefficients (reduced for modern low-friction engines)
+    double C1 = 35000.0;  // Pa (reduced from 48000)
+    double C2 = 1800.0;   // Pa·s/m (reduced from 2400)
+    double C3 = 90.0;     // Pa·s²/m² (reduced from 120)
 
     double fmep = C1 + C2 * meanPistonSpeed + C3 * meanPistonSpeed * meanPistonSpeed;
 
-    // Adjust for number of cylinders (more cylinders = more friction)
-    fmep *= (1.0 + 0.03 * (cylinders - 4));
+    // Adjust for number of cylinders (more cylinders = more friction, but less than before)
+    fmep *= (1.0 + 0.02 * (cylinders - 4));
 
     return fmep;
 }

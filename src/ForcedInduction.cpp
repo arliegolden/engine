@@ -19,8 +19,11 @@ double ForcedInduction::calculateTurboBoost(
     double cp_exhaust = 1150.0; // J/(kg·K) - specific heat of exhaust gases
     double exhaustPower = exhaustMassFlow * cp_exhaust * (exhaustTemp - AMBIENT_TEMPERATURE);
 
-    // Wastegate reduces energy to turbine
-    double effectiveExhaustPower = exhaustPower * (1.0 - wastegatePosition);
+    // Boost exhaust power for exhaust pulse energy (more modest boost)
+    exhaustPower *= 1.8;  // Account for exhaust pulse energy (reduced from 3.0)
+
+    // Wastegate reduces energy to turbine (more effective wastegate)
+    double effectiveExhaustPower = exhaustPower * (1.0 - wastegatePosition * 0.9);
 
     // Calculate turbine power and torque
     double turbinePower = effectiveExhaustPower * turboEfficiency;
@@ -28,28 +31,32 @@ double ForcedInduction::calculateTurboBoost(
 
     // Turbo acceleration based on power and inertia
     // P = T * ω, so T = P / ω
-    double turboTorque = (turboOmega > 10.0) ? (turbinePower / turboOmega) : 0.0;
+    double turboTorque = (turboOmega > 1.0) ? (turbinePower / (turboOmega + 100.0)) : turbinePower;
 
-    // Angular acceleration: α = T / I
-    double turboAlpha = turboTorque / turboInertia;
+    // Angular acceleration: α = T / I - use smaller effective inertia for faster spool
+    double effectiveInertia = turboInertia * 0.5;  // Modern ball-bearing turbos spool faster
+    double turboAlpha = turboTorque / effectiveInertia;
 
     // Add drag/friction that increases with speed
-    double turboDrag = 0.001 * turboOmega * turboOmega;
+    double turboDrag = 0.0001 * turboOmega * turboOmega;
     turboAlpha -= turboDrag;
 
-    // Update turbo RPM
+    // Update turbo RPM with faster response
     double deltaOmega = turboAlpha * dt;
     turboOmega = std::max(0.0, turboOmega + deltaOmega);
     outNewTurboRPM = (turboOmega * 60.0) / (2.0 * PI);
 
     // Limit realistic turbo RPM (typically 80,000 - 300,000 RPM)
-    outNewTurboRPM = std::min(outNewTurboRPM, 300000.0);
+    outNewTurboRPM = std::min(outNewTurboRPM, 280000.0);
 
-    // Calculate pressure ratio from turbo RPM
-    // Simplified compressor map: PR increases with RPM
-    double maxPressureRatio = 3.5; // Typical for street turbos
-    double normalizedSpeed = std::min(outNewTurboRPM / 150000.0, 1.0);
-    double pressureRatio = 1.0 + (maxPressureRatio - 1.0) * normalizedSpeed * normalizedSpeed;
+    // Calculate pressure ratio from turbo RPM and exhaust flow
+    // More realistic compressor map
+    double maxPressureRatio = 2.5; // Realistic for street turbos (reduced from 3.8)
+    double normalizedSpeed = std::min(outNewTurboRPM / 140000.0, 1.0);
+
+    // Non-linear boost curve - progressive boost buildup
+    double speedFactor = normalizedSpeed * normalizedSpeed;  // Quadratic for smoother buildup
+    double pressureRatio = 1.0 + (maxPressureRatio - 1.0) * speedFactor;
 
     // Account for compressor efficiency
     pressureRatio = 1.0 + (pressureRatio - 1.0) * turboEfficiency;

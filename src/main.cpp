@@ -4,8 +4,220 @@
 #include <sstream>
 #include <iomanip>
 #include <limits>
+#include <thread>
+#include <chrono>
+#include <cstdio>
+
+// For keyboard input on Linux/Unix
+#ifdef __unix__
+#include <termios.h>
+#include <unistd.h>
+#include <fcntl.h>
+#elif _WIN32
+#include <conio.h>
+#endif
 
 using namespace EngineSimulator;
+
+// Terminal handling for non-blocking keyboard input
+#ifdef __unix__
+struct TerminalMode {
+    struct termios old_tio, new_tio;
+    int old_fl;
+
+    void enableRawMode() {
+        tcgetattr(STDIN_FILENO, &old_tio);
+        new_tio = old_tio;
+        new_tio.c_lflag &= ~(ICANON | ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &new_tio);
+
+        old_fl = fcntl(STDIN_FILENO, F_GETFL, 0);
+        fcntl(STDIN_FILENO, F_SETFL, old_fl | O_NONBLOCK);
+    }
+
+    void disableRawMode() {
+        tcsetattr(STDIN_FILENO, TCSANOW, &old_tio);
+        fcntl(STDIN_FILENO, F_SETFL, old_fl);
+    }
+};
+
+int getKeyPress() {
+    int ch = getchar();
+    if (ch != EOF) {
+        // Handle escape sequences for arrow keys
+        if (ch == 27) {
+            getchar(); // Skip [
+            ch = getchar();
+            switch(ch) {
+                case 'A': return 'U'; // Up arrow
+                case 'B': return 'D'; // Down arrow
+                default: return ch;
+            }
+        }
+    }
+    return ch;
+}
+
+#elif _WIN32
+int getKeyPress() {
+    if (_kbhit()) {
+        int ch = _getch();
+        if (ch == 224) { // Arrow key prefix
+            ch = _getch();
+            switch(ch) {
+                case 72: return 'U'; // Up arrow
+                case 80: return 'D'; // Down arrow
+            }
+        }
+        return ch;
+    }
+    return EOF;
+}
+#endif
+
+void interactiveThrottleMode(Engine& engine) {
+    std::cout << "\n╔══════════════════════════════════════════════════════════════╗\n";
+    std::cout << "║              INTERACTIVE THROTTLE CONTROL                    ║\n";
+    std::cout << "╠══════════════════════════════════════════════════════════════╣\n";
+    std::cout << "║  Controls:                                                   ║\n";
+    std::cout << "║    UP ARROW    - Increase RPM (+100)                         ║\n";
+    std::cout << "║    DOWN ARROW  - Decrease RPM (-100)                         ║\n";
+    std::cout << "║    SPACE BAR   - Full Throttle (hold)                        ║\n";
+    std::cout << "║    'q' or ESC  - Exit interactive mode                       ║\n";
+    std::cout << "╚══════════════════════════════════════════════════════════════╝\n";
+    std::cout << "\nStarting interactive mode...\n";
+    std::cout << "Throttle controls: Press and hold SPACE for throttle\n\n";
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+
+#ifdef __unix__
+    TerminalMode term;
+    term.enableRawMode();
+#endif
+
+    double targetRPM = engine.getConfig().idleRPM;
+    double currentRPM = targetRPM;
+    double throttle = 0.0;
+    bool running = true;
+
+    auto lastUpdate = std::chrono::steady_clock::now();
+
+    while (running) {
+        auto now = std::chrono::steady_clock::now();
+        double dt = std::chrono::duration<double>(now - lastUpdate).count();
+        lastUpdate = now;
+
+        // Process keyboard input
+        int key = getKeyPress();
+        if (key != EOF) {
+            switch(key) {
+                case 'U': // Up arrow
+                    targetRPM += 100.0;
+                    targetRPM = std::min(targetRPM, engine.getConfig().maxRPM);
+                    break;
+                case 'D': // Down arrow
+                    targetRPM -= 100.0;
+                    targetRPM = std::max(targetRPM, engine.getConfig().idleRPM);
+                    break;
+                case ' ': // Space bar
+                    throttle = 1.0;
+                    break;
+                case 'q':
+                case 'Q':
+                case 27: // ESC
+                    running = false;
+                    break;
+            }
+        } else {
+            // Release throttle when space not pressed
+            throttle *= 0.95;  // Gradual release
+        }
+
+        // Smooth RPM changes
+        double rpmDiff = targetRPM - currentRPM;
+        currentRPM += rpmDiff * std::min(dt * 2.0, 1.0);
+
+        // Update engine
+        engine.setRPM(currentRPM);
+        engine.setThrottle(throttle);
+        engine.update(dt);
+
+        // Clear screen and display info (ANSI escape codes)
+        std::cout << "\033[2J\033[H";  // Clear screen and move to top
+
+        std::cout << "╔══════════════════════════════════════════════════════════════╗\n";
+        std::cout << "║              INTERACTIVE ENGINE CONTROL                      ║\n";
+        std::cout << "╠══════════════════════════════════════════════════════════════╣\n";
+        std::cout << "║                                                              ║\n";
+
+        // RPM Bar
+        std::cout << "║  RPM:  ";
+        int rpmBar = (int)((currentRPM / engine.getConfig().maxRPM) * 40);
+        for (int i = 0; i < 40; i++) {
+            if (i < rpmBar) std::cout << "█";
+            else std::cout << "░";
+        }
+        std::cout << "  ║\n";
+
+        std::cout << "║        " << std::setw(6) << std::fixed << std::setprecision(0)
+                  << currentRPM << " / " << engine.getConfig().maxRPM << " RPM"
+                  << std::string(27, ' ') << "║\n";
+        std::cout << "║                                                              ║\n";
+
+        // Throttle Bar
+        std::cout << "║  THR:  ";
+        int thrBar = (int)(throttle * 40);
+        for (int i = 0; i < 40; i++) {
+            if (i < thrBar) std::cout << "█";
+            else std::cout << "░";
+        }
+        std::cout << "  ║\n";
+
+        std::cout << "║        " << std::setw(5) << std::setprecision(1)
+                  << (throttle * 100.0) << " %"
+                  << std::string(44, ' ') << "║\n";
+        std::cout << "║                                                              ║\n";
+
+        // Performance metrics
+        std::cout << "╠══════════════════════════════════════════════════════════════╣\n";
+        std::cout << "║                                                              ║\n";
+        std::cout << "║  Power:    " << std::setw(8) << std::setprecision(2)
+                  << engine.getPower() << " kW  ("
+                  << std::setw(7) << engine.getPowerHP() << " HP)        ║\n";
+        std::cout << "║  Torque:   " << std::setw(8) << std::setprecision(1)
+                  << engine.getTorque() << " Nm  ("
+                  << std::setw(7) << (engine.getTorque() * NM_TO_LBFT) << " lb-ft)     ║\n";
+
+        if (engine.getConfig().inductionType != InductionType::NATURALLY_ASPIRATED) {
+            std::cout << "║  Boost:    " << std::setw(8) << std::setprecision(2)
+                      << engine.getBoost() << " bar" << std::string(31, ' ') << "║\n";
+            if (engine.getConfig().inductionType == InductionType::TURBOCHARGED ||
+                engine.getConfig().inductionType == InductionType::TWIN_TURBO) {
+                std::cout << "║  Turbo:    " << std::setw(8) << std::setprecision(0)
+                          << engine.getState().turboRPM << " RPM" << std::string(31, ' ') << "║\n";
+            }
+        }
+
+        std::cout << "║  EGT:      " << std::setw(8) << std::setprecision(0)
+                  << (engine.getExhaustTemp() - 273.15) << " °C" << std::string(32, ' ') << "║\n";
+        std::cout << "║  BSFC:     " << std::setw(8) << std::setprecision(1)
+                  << engine.getBSFC() << " g/kWh" << std::string(28, ' ') << "║\n";
+
+        std::cout << "║                                                              ║\n";
+        std::cout << "╠══════════════════════════════════════════════════════════════╣\n";
+        std::cout << "║  Controls: ↑↓ = RPM  |  SPACE = Throttle  |  Q = Quit       ║\n";
+        std::cout << "╚══════════════════════════════════════════════════════════════╝\n";
+
+        // Update at ~30 FPS
+        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+    }
+
+#ifdef __unix__
+    term.disableRawMode();
+#endif
+
+    std::cout << "\nExited interactive mode.\n";
+}
 
 void printMainMenu() {
     std::cout << "\n╔══════════════════════════════════════════════════════════════╗\n";
@@ -16,10 +228,11 @@ void printMainMenu() {
     std::cout << "║  3. View Engine Specifications                               ║\n";
     std::cout << "║  4. Run Dyno Test (Full RPM Sweep)                           ║\n";
     std::cout << "║  5. Test at Specific RPM                                     ║\n";
-    std::cout << "║  6. Modify Engine Parameters                                 ║\n";
-    std::cout << "║  7. Export Dyno Data (CSV)                                   ║\n";
-    std::cout << "║  8. Export Dyno Data (Gnuplot)                               ║\n";
-    std::cout << "║  9. Compare Tuning Settings                                  ║\n";
+    std::cout << "║  6. Interactive Throttle Control (Live Mode)                 ║\n";
+    std::cout << "║  7. Modify Engine Parameters                                 ║\n";
+    std::cout << "║  8. Export Dyno Data (CSV)                                   ║\n";
+    std::cout << "║  9. Export Dyno Data (Gnuplot)                               ║\n";
+    std::cout << "║  10. Compare Tuning Settings                                 ║\n";
     std::cout << "║  0. Exit                                                     ║\n";
     std::cout << "╚══════════════════════════════════════════════════════════════╝\n";
     std::cout << "Enter choice: ";
@@ -306,7 +519,16 @@ int main() {
                 break;
             }
 
-            case 6: { // Modify parameters
+            case 6: { // Interactive throttle control
+                if (!engineLoaded) {
+                    std::cout << "\nNo engine loaded!\n";
+                    break;
+                }
+                interactiveThrottleMode(engine);
+                break;
+            }
+
+            case 7: { // Modify parameters
                 if (!engineLoaded) {
                     std::cout << "\nNo engine loaded!\n";
                     break;
@@ -315,7 +537,7 @@ int main() {
                 break;
             }
 
-            case 7: { // Export CSV
+            case 8: { // Export CSV
                 if (!engineLoaded || engine.getDynoResults().empty()) {
                     std::cout << "\nNo dyno data available! Run a dyno test first.\n";
                     break;
@@ -328,7 +550,7 @@ int main() {
                 break;
             }
 
-            case 8: { // Export Gnuplot
+            case 9: { // Export Gnuplot
                 if (!engineLoaded || engine.getDynoResults().empty()) {
                     std::cout << "\nNo dyno data available! Run a dyno test first.\n";
                     break;
@@ -341,7 +563,7 @@ int main() {
                 break;
             }
 
-            case 9: { // Compare tuning
+            case 10: { // Compare tuning
                 if (!engineLoaded) {
                     std::cout << "\nNo engine loaded!\n";
                     break;

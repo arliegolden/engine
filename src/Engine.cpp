@@ -183,23 +183,23 @@ void Engine::updateForcedInduction(double dt) {
         state.exhaustTemp = estimatedExhaustTemp;
 
     } else if (config.inductionType == InductionType::SUPERCHARGED) {
-        // Supercharger boost
-        double driveRatio = 3.0; // Typical supercharger pulley ratio
-        double superchargerDisplacement = config.displacement * LITER_TO_M3 * 0.5;
+        // Supercharger boost - directly use target boost with RPM scaling
+        // Superchargers make instant boost that scales with RPM
+        double rpmFactor = std::min(state.rpm / (config.maxRPM * 0.5), 1.0);  // Full boost at half max RPM
 
-        double maxSuperchargerPressure = ForcedInduction::calculateSuperchargerBoost(
-            state.rpm,
-            driveRatio,
-            superchargerDisplacement,
-            config.turboEfficiency
-        );
+        // Target boost in absolute pressure
+        double targetBoostAbsolute = ATMOSPHERIC_PRESSURE + (config.boostPressure * BAR_TO_PA);
+
+        // Supercharger makes boost proportional to RPM
+        double superchargerPressure = ATMOSPHERIC_PRESSURE +
+                                      (targetBoostAbsolute - ATMOSPHERIC_PRESSURE) * rpmFactor;
 
         // Throttle controls manifold pressure
         if (state.throttlePosition < 0.1) {
             state.manifoldPressure = ATMOSPHERIC_PRESSURE * 0.3;
         } else {
             double minPressure = ATMOSPHERIC_PRESSURE * 0.5;
-            state.manifoldPressure = minPressure + (maxSuperchargerPressure - minPressure) * state.throttlePosition;
+            state.manifoldPressure = minPressure + (superchargerPressure - minPressure) * state.throttlePosition;
         }
 
         state.boostPressure = (state.manifoldPressure - ATMOSPHERIC_PRESSURE) / BAR_TO_PA;
@@ -587,7 +587,7 @@ EngineConfig Engine::createPresetConfig(const std::string& presetName) {
         cfg.valvesPerCylinder = 2;
         cfg.layout = EngineLayout::V_ENGINE;
         cfg.inductionType = InductionType::NATURALLY_ASPIRATED;
-        cfg.volumetricEfficiency = 0.95;
+        cfg.volumetricEfficiency = 0.70;  // Pushrod 2-valve design, less efficient than DOHC
     }
     else if (presetName == "ecoboost") {
         cfg.name = "Ford 2.3L EcoBoost";
@@ -618,8 +618,60 @@ EngineConfig Engine::createPresetConfig(const std::string& presetName) {
         cfg.valvesPerCylinder = 2;
         cfg.layout = EngineLayout::V_ENGINE;
         cfg.inductionType = InductionType::SUPERCHARGED;
-        cfg.boostPressure = 0.8;
-        cfg.turboEfficiency = 0.65;
+        cfg.boostPressure = 0.95;  // 13.8 psi for 707 HP
+        cfg.turboEfficiency = 0.78;  // Eaton TVS supercharger is efficient
+        cfg.volumetricEfficiency = 0.95;  // Superchargers force air in
+    }
+    else if (presetName == "coyote_na") {
+        cfg.name = "Ford 5.0L Coyote Gen 2 (Mustang GT)";
+        cfg.cylinders = 8;
+        cfg.displacement = 5.0;
+        cfg.bore = 92.2;
+        cfg.stroke = 92.7;
+        cfg.compressionRatio = 11.0;
+        cfg.maxRPM = 7500.0;
+        cfg.redlineRPM = 7000.0;
+        cfg.valvesPerCylinder = 4;
+        cfg.layout = EngineLayout::V_ENGINE;
+        cfg.variableValveTiming = true;  // Ti-VCT
+        cfg.inductionType = InductionType::NATURALLY_ASPIRATED;
+        cfg.volumetricEfficiency = 0.76;  // Tuned for accurate power output
+    }
+    else if (presetName == "coyote_tt") {
+        cfg.name = "Ford 5.0L Coyote Gen 2 Twin Turbo";
+        cfg.cylinders = 8;
+        cfg.displacement = 5.0;
+        cfg.bore = 92.2;
+        cfg.stroke = 92.7;
+        cfg.compressionRatio = 9.0;  // Lowered for boost
+        cfg.maxRPM = 7000.0;
+        cfg.redlineRPM = 6500.0;
+        cfg.valvesPerCylinder = 4;
+        cfg.layout = EngineLayout::V_ENGINE;
+        cfg.variableValveTiming = true;
+        cfg.inductionType = InductionType::TWIN_TURBO;
+        cfg.boostPressure = 0.69;  // 10 psi boost for 750 HP
+        cfg.turboEfficiency = 0.72;
+        cfg.intercoolerEfficiency = 0.85;
+        cfg.volumetricEfficiency = 0.88;
+    }
+    else if (presetName == "coyote_whipple") {
+        cfg.name = "Ford 5.0L Coyote Gen 2 Whipple S/C";
+        cfg.cylinders = 8;
+        cfg.displacement = 5.0;
+        cfg.bore = 92.2;
+        cfg.stroke = 92.7;
+        cfg.compressionRatio = 10.0;  // Slightly lowered
+        cfg.maxRPM = 7000.0;
+        cfg.redlineRPM = 6500.0;
+        cfg.valvesPerCylinder = 4;
+        cfg.layout = EngineLayout::V_ENGINE;
+        cfg.variableValveTiming = true;
+        cfg.inductionType = InductionType::SUPERCHARGED;
+        cfg.boostPressure = 1.10;  // 16 psi for 750-800 HP
+        cfg.turboEfficiency = 0.78;  // Whipple 2.9L is very efficient
+        cfg.intercoolerEfficiency = 0.85;
+        cfg.volumetricEfficiency = 0.95;  // Superchargers force air in
     }
 
     return cfg;

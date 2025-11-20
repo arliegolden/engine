@@ -85,9 +85,9 @@ double ForcedInduction::calculateSuperchargerBoost(
     double massFlow = volumeFlow * airDensity * efficiency;
 
     // Pressure ratio based on mass flow and supercharger characteristics
-    // Simplified model: higher RPM = higher pressure ratio
-    double pressureRatio = 1.0 + (superchargerRPM / 20000.0) * efficiency;
-    pressureRatio = std::min(pressureRatio, 2.5); // Typical limit
+    // Realistic model: boost increases with RPM up to max
+    double pressureRatio = 1.0 + (superchargerRPM / 15000.0) * efficiency;
+    pressureRatio = std::min(pressureRatio, 3.5); // Higher limit for modern superchargers
 
     double boostPressure = ATMOSPHERIC_PRESSURE * pressureRatio;
 

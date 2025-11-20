@@ -71,14 +71,15 @@ double EnginePhysics::calculateIMEP(
     double gamma = 1.35; // Approximate for air-fuel mixture
     double thermalEff = 1.0 - std::pow(1.0 / compressionRatio, gamma - 1.0);
 
-    // Boost thermal efficiency for modern engines with better combustion (more modest)
-    thermalEff *= 1.1;  // Modern direct injection and combustion design (reduced from 1.25)
+    // Real engines don't achieve theoretical Otto efficiency
+    // Apply real-world losses: incomplete combustion, heat transfer, etc.
+    thermalEff *= 0.90;  // Real-world efficiency is lower than theoretical
 
     // Effective work
     double indicatedWork = fuelEnergy * thermalEff;
 
-    // IMEP (modest boost to account for real-world optimization)
-    double imep = indicatedWork / displacement * 1.05;  // Reduced from 1.2
+    // IMEP - no artificial boost, account for real losses
+    double imep = indicatedWork / displacement;
 
     return imep;
 }
@@ -134,10 +135,10 @@ double EnginePhysics::calculateFMEP(
     // Mean piston speed (m/s)
     double meanPistonSpeed = 2.0 * (stroke / 1000.0) * (rpm / 60.0);
 
-    // Empirical coefficients (reduced for modern low-friction engines)
-    double C1 = 35000.0;  // Pa (reduced from 48000)
-    double C2 = 1800.0;   // Pa·s/m (reduced from 2400)
-    double C3 = 90.0;     // Pa·s²/m² (reduced from 120)
+    // Empirical coefficients (balanced for realistic friction)
+    double C1 = 40000.0;  // Pa
+    double C2 = 2000.0;   // Pa·s/m
+    double C3 = 100.0;    // Pa·s²/m²
 
     double fmep = C1 + C2 * meanPistonSpeed + C3 * meanPistonSpeed * meanPistonSpeed;
 

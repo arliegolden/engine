@@ -8,19 +8,19 @@
 #include <chrono>
 #include <cstdio>
 
-// For keyboard input on Linux/Unix
-#ifdef __unix__
+// For keyboard input on Linux/Unix/macOS
+#if defined(__unix__) || defined(__APPLE__)
 #include <termios.h>
 #include <unistd.h>
 #include <fcntl.h>
-#elif _WIN32
+#elif defined(_WIN32)
 #include <conio.h>
 #endif
 
 using namespace EngineSimulator;
 
 // Terminal handling for non-blocking keyboard input
-#ifdef __unix__
+#if defined(__unix__) || defined(__APPLE__)
 struct TerminalMode {
     struct termios old_tio, new_tio;
     int old_fl;
@@ -58,7 +58,7 @@ int getKeyPress() {
     return ch;
 }
 
-#elif _WIN32
+#elif defined(_WIN32)
 int getKeyPress() {
     if (_kbhit()) {
         int ch = _getch();
@@ -71,6 +71,11 @@ int getKeyPress() {
         }
         return ch;
     }
+    return EOF;
+}
+#else
+// Fallback for other systems - no interactive mode
+int getKeyPress() {
     return EOF;
 }
 #endif
@@ -90,7 +95,7 @@ void interactiveThrottleMode(Engine& engine) {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(1500));
 
-#ifdef __unix__
+#if defined(__unix__) || defined(__APPLE__)
     TerminalMode term;
     term.enableRawMode();
 #endif
@@ -212,7 +217,7 @@ void interactiveThrottleMode(Engine& engine) {
         std::this_thread::sleep_for(std::chrono::milliseconds(33));
     }
 
-#ifdef __unix__
+#if defined(__unix__) || defined(__APPLE__)
     term.disableRawMode();
 #endif
 
@@ -247,6 +252,9 @@ void printPresetMenu() {
     std::cout << "║  3. Chevrolet LS7 (Corvette Z06)      - 7.0L NA V8          ║\n";
     std::cout << "║  4. Ford 2.3L EcoBoost                - 2.3L Turbo I4       ║\n";
     std::cout << "║  5. Dodge 6.2L HEMI Hellcat           - 6.2L S/C V8         ║\n";
+    std::cout << "║  6. Ford 5.0L Coyote Gen 2 (NA)       - 5.0L NA V8          ║\n";
+    std::cout << "║  7. Ford 5.0L Coyote Twin Turbo       - 5.0L TT V8          ║\n";
+    std::cout << "║  8. Ford 5.0L Coyote Whipple S/C      - 5.0L S/C V8         ║\n";
     std::cout << "║  0. Back                                                     ║\n";
     std::cout << "╚══════════════════════════════════════════════════════════════╝\n";
     std::cout << "Enter choice: ";
@@ -449,6 +457,9 @@ int main() {
                     case 3: presetName = "ls7"; break;
                     case 4: presetName = "ecoboost"; break;
                     case 5: presetName = "hellcat"; break;
+                    case 6: presetName = "coyote_na"; break;
+                    case 7: presetName = "coyote_tt"; break;
+                    case 8: presetName = "coyote_whipple"; break;
                     default: continue;
                 }
 
